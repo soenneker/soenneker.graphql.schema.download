@@ -7,7 +7,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Soenneker.Extensions.ValueTask;
-using Soenneker.Extensions.Object;
 using Soenneker.GraphQl.Schema.Download.Abstract;
 using Soenneker.Utils.HttpClientCache.Abstract;
 using Soenneker.Extensions.String;
@@ -51,7 +50,7 @@ public sealed class GraphQlSchemaDownloadUtil : IGraphQlSchemaDownloadUtil
         if (endpoint.IsNullOrWhiteSpace())
             throw new ArgumentException("A GraphQL endpoint is required.", nameof(endpoint));
 
-        string json = await SendIntrospectionRequest(httpClient, endpoint, headers, bearerToken, IntrospectionPayload.Instance, cancellationToken)
+        string json = await SendIntrospectionRequest(httpClient, endpoint, headers, bearerToken, IntrospectionPayload.CurrentBytes, cancellationToken)
             .NoSync();
 
         using (JsonDocument document = JsonDocument.Parse(json))
@@ -63,7 +62,7 @@ public sealed class GraphQlSchemaDownloadUtil : IGraphQlSchemaDownloadUtil
             }
         }
 
-        json = await SendIntrospectionRequest(httpClient, endpoint, headers, bearerToken, IntrospectionPayload.LegacyInstance, cancellationToken)
+        json = await SendIntrospectionRequest(httpClient, endpoint, headers, bearerToken, IntrospectionPayload.LegacyBytes, cancellationToken)
             .NoSync();
 
         using JsonDocument legacyDocument = JsonDocument.Parse(json);
@@ -73,11 +72,12 @@ public sealed class GraphQlSchemaDownloadUtil : IGraphQlSchemaDownloadUtil
     }
 
     private static async ValueTask<string> SendIntrospectionRequest(HttpClient httpClient, string endpoint, IReadOnlyDictionary<string, string>? headers,
-        string? bearerToken, IntrospectionPayload payload, CancellationToken cancellationToken)
+        string? bearerToken, byte[] payload, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
 
-        request.Content = payload.ToHttpContent(LibraryJsonContext.Default.IntrospectionPayload);
+        request.Content = new ByteArrayContent(payload);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
         if (bearerToken.HasContent())

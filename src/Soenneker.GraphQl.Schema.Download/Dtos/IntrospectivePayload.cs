@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Serialization;
+﻿using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Soenneker.GraphQl.Schema.Download.Dtos;
 
@@ -7,6 +8,9 @@ internal sealed record IntrospectionPayload(
     [property: JsonPropertyName("operationName")]
     string OperationName)
 {
-    public static readonly IntrospectionPayload Instance = new(GraphQlSchemaDownloadConstants.IntrospectionQuery, "IntrospectionQuery");
-    public static readonly IntrospectionPayload LegacyInstance = new(GraphQlSchemaDownloadConstants.LegacyIntrospectionQuery, "IntrospectionQuery");
+    internal static readonly byte[] CurrentBytes = Serialize(GraphQlSchemaDownloadConstants.IntrospectionQuery);
+    internal static readonly byte[] LegacyBytes = Serialize(GraphQlSchemaDownloadConstants.LegacyIntrospectionQuery);
+
+    private static byte[] Serialize(string query) =>
+        JsonSerializer.SerializeToUtf8Bytes(new IntrospectionPayload(query, "IntrospectionQuery"), LibraryJsonContext.Default.IntrospectionPayload);
 }

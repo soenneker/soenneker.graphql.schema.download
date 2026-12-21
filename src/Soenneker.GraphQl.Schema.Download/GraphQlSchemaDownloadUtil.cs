@@ -55,18 +55,15 @@ public sealed class GraphQlSchemaDownloadUtil : IGraphQlSchemaDownloadUtil
 
         using (JsonDocument document = JsonDocument.Parse(json))
         {
-            if (!IsUnsupportedIsOneOfResponse(document.RootElement))
-            {
-                ValidateIntrospectionResponse(document.RootElement);
+            if (ValidateIntrospectionResponse(document.RootElement, allowLegacyRetry: true))
                 return json;
-            }
         }
 
         json = await SendIntrospectionRequest(httpClient, endpoint, headers, bearerToken, IntrospectionPayload.LegacyBytes, cancellationToken)
             .NoSync();
 
         using JsonDocument legacyDocument = JsonDocument.Parse(json);
-        ValidateIntrospectionResponse(legacyDocument.RootElement);
+        ValidateIntrospectionResponse(legacyDocument.RootElement, allowLegacyRetry: false);
 
         return json;
     }
@@ -108,14 +105,11 @@ public sealed class GraphQlSchemaDownloadUtil : IGraphQlSchemaDownloadUtil
         return json;
     }
 
-    private static bool IsUnsupportedIsOneOfResponse(JsonElement root)
+    private static bool IsUnsupportedIsOneOfResponse(JsonElement errors)
     {
-        if (!root.TryGetProperty("errors", out JsonElement errors) || errors.ValueKind != JsonValueKind.Array)
-            return false;
-
         foreach (JsonElement error in errors.EnumerateArray())
         {
-            if (error.ValueKind != JsonValueKind.Object || !error.TryGetProperty("message", out JsonElement message) ||
+            if (error.ValueKind != JsonValueKind.Object || !error.TryGetProperty("message"u8, out JsonElement message) ||
                 message.ValueKind != JsonValueKind.String)
             {
                 continue;
@@ -133,26 +127,33 @@ public sealed class GraphQlSchemaDownloadUtil : IGraphQlSchemaDownloadUtil
         return false;
     }
 
-    private static void ValidateIntrospectionResponse(JsonElement root)
+    private static bool ValidateIntrospectionResponse(JsonElement root, bool allowLegacyRetry)
     {
-        if (root.TryGetProperty("errors", out JsonElement errors) && errors.ValueKind == JsonValueKind.Array && errors.GetArrayLength() > 0)
+        if (root.TryGetProperty("errors"u8, out JsonElement errors) && errors.ValueKind == JsonValueKind.Array && errors.GetArrayLength() > 0)
+        {
+            if (allowLegacyRetry && IsUnsupportedIsOneOfResponse(errors))
+                return false;
+
             throw new InvalidOperationException($"The GraphQL endpoint returned introspection errors: {GetErrorMessage(errors)}");
+        }
 
         if (!TryGetSchema(root, out _))
             throw new InvalidOperationException("The GraphQL response did not contain a valid introspection schema payload.");
+
+        return true;
     }
 
     private static bool TryGetSchema(JsonElement root, out JsonElement schema)
     {
         if (root.ValueKind == JsonValueKind.Object)
         {
-            if (root.TryGetProperty("data", out JsonElement data) && data.ValueKind == JsonValueKind.Object && data.TryGetProperty("__schema", out schema) &&
+            if (root.TryGetProperty("data"u8, out JsonElement data) && data.ValueKind == JsonValueKind.Object && data.TryGetProperty("__schema"u8, out schema) &&
                 IsSchema(schema))
             {
                 return true;
             }
 
-            if (root.TryGetProperty("__schema", out schema) && IsSchema(schema))
+            if (root.TryGetProperty("__schema"u8, out schema) && IsSchema(schema))
                 return true;
 
             if (IsSchema(root))
@@ -167,7 +168,7 @@ public sealed class GraphQlSchemaDownloadUtil : IGraphQlSchemaDownloadUtil
     }
 
     private static bool IsSchema(JsonElement element) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty("types", out JsonElement types) && types.ValueKind == JsonValueKind.Array;
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty("types"u8, out JsonElement types) && types.ValueKind == JsonValueKind.Array;
 
     private static string GetErrorMessage(JsonElement errors)
     {
@@ -178,7 +179,7 @@ public sealed class GraphQlSchemaDownloadUtil : IGraphQlSchemaDownloadUtil
             if (builder.Length > 0)
                 builder.Append(" | ");
 
-            if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out JsonElement message) &&
+            if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message"u8, out JsonElement message) &&
                 message.ValueKind == JsonValueKind.String)
             {
                 builder.Append(message.GetString());
